@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Ponto Lanche 15' — Controle Facial Android</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .video-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: #0f172a;
+      border-radius: 1rem;
+      overflow: hidden;
+    }
+    @media (min-width: 640px) {
+      .video-stage {
+        aspect-ratio: 4 / 3;
+      }
+    }
+    .video-stage video,
+    .video-stage canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .mirror {
+      transform: scaleX(-1);
+    }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+    .pulse-overdue {
+      animation: pulseBorder 1.8s infinite;
+    }
+    body.kiosk-fullscreen header {
+      display: none;
+    }
+    body.kiosk-fullscreen main {
+      max-width: 100%;
+      padding: 0.75rem;
+    }
+    body.kiosk-fullscreen #exitFullscreenBtn {
+      display: inline-flex;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Exit Kiosk Fullscreen Floating Button -->
+  <button id="exitFullscreenBtn" type="button" class="hidden fixed bottom-4 right-4 z-40 items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900/90 text-white text-xs font-semibold shadow-xl border border-slate-700 backdrop-blur">
+    <i data-lucide="minimize-2" class="w-4 h-4"></i>
+    Sair da Tela Cheia
+  </button>
+
+  <!-- Cloud Config Modal -->
+  <div id="cloudModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="cloud" class="w-5 h-5 text-indigo-600"></i>
+          Conectar Google Sheets
+        </h3>
+        <button id="closeCloudModalBtn" type="button" class="text-slate-400 hover:text-slate-700">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-600 mb-3">Cole a URL do Web App do Google Apps Script (termina em <code>/exec</code>) para sincronizar funcionários e batidas com a sua planilha.</p>
+      <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-4" />
+      <div class="flex justify-end gap-2">
+        <button id="syncCloudNowBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition">Sincronizar Agora</button>
+        <button id="saveCloudUrlBtn" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition">Salvar URL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+      <div class="flex items-start gap-3">
+        <div class="p-2.5 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div class="flex-1">
+          <h3 id="confirmTitle" class="text-base font-bold text-slate-900">Confirmar ação</h3>
+          <p id="confirmMessage" class="text-sm text-slate-600 mt-1"></p>
+        </div>
+      </div>
+      <div class="mt-6 flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="scan-face" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Ponto Lanche 15'</h1>
+            <span id="aiStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">
+              <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+              Carregando IA...
+            </span>
+            <button id="wakeLockBadge" type="button" title="Manter tela sempre ligada (Wake Lock)" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              <i data-lucide="sun" class="w-3 h-3"></i>
+              <span>Tela Ativa: Auto</span>
+            </button>
+          </div>
+          <p class="text-[11px] sm:text-xs text-slate-500">15 min diários • trava anti-duplicidade de 5 min</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="hidden md:flex flex-col items-end">
+          <span id="liveClock" class="text-lg font-bold tabular-nums text-slate-900 leading-none">00:00:00</span>
+          <span id="liveDate" class="text-xs text-slate-500 mt-0.5"></span>
+        </div>
+
+        <button id="cloudConfigBtn" type="button" title="Conectar Google Sheets" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition">
+          <i data-lucide="cloud" class="w-4 h-4"></i>
+          <span class="hidden sm:inline" id="cloudBtnLabel">Nuvem</span>
+        </button>
+
+        <button id="soundToggleBtn" type="button" title="Alternar som" class="p-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+          <i id="soundIcon" data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+
+        <button id="fullscreenBtn" type="button" title="Modo Quiosque Tela Cheia" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition">
+          <i data-lucide="maximize-2" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Tela Cheia</span>
+        </button>
+
+        <div class="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200">
+          <span class="text-[11px] font-medium text-slate-600">Limite:</span>
+          <input id="limitMinutesInput" type="number" min="1" max="120" value="15" class="w-11 bg-white border border-slate-300 rounded-lg px-1 py-0.5 text-xs font-bold text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <span class="text-[11px] text-slate-600">min</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="max-w-7xl mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto border-t border-slate-100">
+      <button type="button" data-tab="kiosk" class="tab-btn flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 whitespace-nowrap">
+        <i data-lucide="camera" class="w-4 h-4"></i>
+        Quiosque
+      </button>
+      <button type="button" data-tab="active" class="tab-btn flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        <i data-lucide="timer" class="w-4 h-4"></i>
+        Em Lanche
+        <span id="activeCountBadge" class="px-2 py-0.5 text-xs font-bold rounded-full bg-indigo-100 text-indigo-700">0</span>
+      </button>
+      <button type="button" data-tab="employees" class="tab-btn flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        <i data-lucide="users" class="w-4 h-4"></i>
+        Funcionários
+        <span id="empCountBadge" class="px-2 py-0.5 text-xs font-bold rounded-full bg-slate-100 text-slate-700">0</span>
+      </button>
+      <button type="button" data-tab="history" class="tab-btn flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+        Histórico
+      </button>
+    </nav>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6">
+
+    <!-- TAB 1: KIOSK -->
+    <section id="tab-kiosk" class="tab-panel grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left: Camera & Recognition -->
+      <div class="lg:col-span-7 flex flex-col gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Leitura Facial em Fila Rápida</h2>
+              <p class="text-xs text-slate-500">Olhou, registrou, já pode passar o próximo. Trava mínima de 5 min entre saída e retorno.</p>
+            </div>
+            <button id="toggleCameraBtn" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-sm">
+              <i data-lucide="video" class="w-4 h-4"></i>
+              <span>Ativar Câmera</span>
+            </button>
+          </div>
+
+          <div class="video-stage border border-slate-200">
+            <video id="kioskVideo" autoplay muted playsinline class="mirror"></video>
+            <canvas id="kioskOverlay" class="pointer-events-none"></canvas>
+
+            <!-- Big Queue Feedback Overlay (shows right on camera for 2.8s so next person can step up) -->
+            <div id="cameraFeedbackOverlay" class="hidden absolute inset-x-3 bottom-3 z-20 rounded-2xl p-4 shadow-2xl border backdrop-blur-md transition-all">
+              <div class="flex items-center gap-3">
+                <div id="overlayIconBox" class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"></div>
+                <div class="min-w-0 flex-1">
+                  <p id="overlayTitle" class="text-base sm:text-lg font-extrabold leading-tight truncate"></p>
+                  <p id="overlaySub" class="text-xs sm:text-sm font-medium mt-0.5"></p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Camera Placeholder -->
+            <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-900/90 text-white">
+              <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center mb-3 border border-slate-700">
+                <i data-lucide="camera-off" class="w-8 h-8 text-slate-400"></i>
+              </div>
+              <p class="text-sm font-semibold">Câmera desligada</p>
+              <p class="text-xs text-slate-400 mt-1 max-w-sm">
+                Toque em "Ativar Câmera" para iniciar a leitura automática ou use os botões de teste rápido abaixo.
+              </p>
+            </div>
+          </div>
+
+          <!-- Last Punch Persistent Banner -->
+          <div id="lastPunchBanner" class="mt-3.5 hidden rounded-xl p-3.5 border transition-all">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div id="lastPunchIconBox" class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"></div>
+                <div class="min-w-0">
+                  <p id="lastPunchTitle" class="text-sm font-bold truncate"></p>
+                  <p id="lastPunchSubtitle" class="text-xs mt-0.5"></p>
+                </div>
+              </div>
+              <span id="lastPunchTime" class="text-sm font-bold tabular-nums shrink-0"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulation / Quick Test Panel -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="zap" class="w-4 h-4 text-amber-500"></i>
+                Simular Leitura Facial (Teste Rápido)
+              </h3>
+              <p class="text-xs text-slate-500">Simula a fila de funcionários na câmera, respeitando a trava mínima de 5 min.</p>
+            </div>
+          </div>
+          <div id="quickSimGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Right: Live Active Breaks & Today Summary -->
+      <div class="lg:col-span-5 flex flex-col gap-4">
+        <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+            <p class="text-[11px] sm:text-xs font-medium text-slate-500">Em lanche</p>
+            <p id="kpiActiveNow" class="text-2xl font-extrabold text-indigo-600 mt-1 tabular-nums">0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+            <p class="text-[11px] sm:text-xs font-medium text-slate-500">Hoje (no prazo)</p>
+            <p id="kpiOnTimeToday" class="text-2xl font-extrabold text-emerald-600 mt-1 tabular-nums">0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+            <p class="text-[11px] sm:text-xs font-medium text-slate-500">Excedidos</p>
+            <p id="kpiOverdueToday" class="text-2xl font-extrabold text-rose-600 mt-1 tabular-nums">0</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex-1 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-slate-900">Em intervalo agora</h3>
+            <span class="text-xs text-slate-500">Cronômetro ao vivo</span>
+          </div>
+          <div id="kioskActiveList" class="flex flex-col gap-2.5 flex-1"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ACTIVE BREAKS -->
+    <section id="tab-active" class="tab-panel hidden flex-col gap-4">
+      <div>
+        <h2 class="text-lg font-bold text-slate-900">Monitor de Intervalos em Andamento</h2>
+        <p class="text-xs text-slate-500">Cronômetro regressivo de 15 minutos e alertas de atraso em tempo real.</p>
+      </div>
+      <div id="activeCardsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- TAB 3: EMPLOYEES -->
+    <section id="tab-employees" class="tab-panel hidden grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Form -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 h-fit">
+        <h2 class="text-base font-bold text-slate-900 mb-1">Cadastrar Funcionário</h2>
+        <p class="text-xs text-slate-500 mb-4">Capture o rosto pela câmera ou envie uma foto. Apenas o vetor numérico (128 pontos) é salvo para manter o banco leve.</p>
+
+        <form id="employeeForm" class="flex flex-col gap-3.5">
+          <div>
+            <label for="empName" class="block text-xs font-semibold text-slate-700 mb-1">Nome completo</label>
+            <input id="empName" type="text" required placeholder="Ex.: Maria Oliveira" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="empCode" class="block text-xs font-semibold text-slate-700 mb-1">Matrícula / ID</label>
+              <input id="empCode" type="text" required placeholder="Ex.: 1042" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label for="empSector" class="block text-xs font-semibold text-slate-700 mb-1">Setor / Loja</label>
+              <input id="empSector" type="text" required placeholder="Ex.: Frente de Caixa" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+
+          <!-- Face Capture Box -->
+          <div class="border border-slate-200 rounded-xl p-3 bg-slate-50">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-slate-700">Biometria Facial</span>
+              <span id="captureStatusText" class="text-xs font-medium text-slate-500">Nenhuma face capturada</span>
+            </div>
+
+            <div class="relative w-full aspect-video bg-slate-900 rounded-lg overflow-hidden mb-2.5 hidden" id="regCameraBox">
+              <video id="regVideo" autoplay muted playsinline class="w-full h-full object-cover mirror"></video>
+            </div>
+
+            <div id="regPreviewBox" class="hidden items-center gap-3 mb-2.5 bg-white p-2 rounded-lg border border-emerald-200">
+              <img id="regPreviewImg" alt="Prévia do rosto" class="w-12 h-12 rounded-lg object-cover border border-slate-200" />
+              <div class="flex-1 min-w-0">
+                <p class="text-xs font-semibold text-emerald-700">Rosto mapeado com sucesso</p>
+                <p class="text-[11px] text-slate-500">Vetor leve gerado (sem salvar foto pesada)</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button id="openRegCamBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                Usar Câmera
+              </button>
+              <button id="captureFaceBtn" type="button" class="hidden flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition">
+                <i data-lucide="scan" class="w-3.5 h-3.5"></i>
+                Capturar Rosto
+              </button>
+              <label class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                Enviar Foto
+                <input id="photoUploadInput" type="file" accept="image/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition shadow-sm">
+            Salvar Funcionário
+          </button>
+        </form>
+      </div>
+
+      <!-- Employee Directory -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Equipe Cadastrada</h2>
+            <p class="text-xs text-slate-500">Funcionários habilitados para o lanche diário de 15 min.</p>
+          </div>
+          <input id="empSearchInput" type="search" placeholder="Buscar por nome ou setor..." class="px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div id="employeeList" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: HISTORY -->
+    <section id="tab-history" class="tab-panel hidden flex-col gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Histórico de Lanches</h2>
+            <p class="text-xs text-slate-500">Mostrando hoje por padrão para manter o app leve e rápido.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="historyPeriodFilter" class="px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="today">Somente hoje</option>
+              <option value="all">Todo o histórico</option>
+            </select>
+            <select id="historyStatusFilter" class="px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">Todos os status</option>
+              <option value="ok">No prazo (≤ 15 min)</option>
+              <option value="overdue">Excedido (&gt; 15 min)</option>
+            </select>
+            <input id="historySearchInput" type="search" placeholder="Filtrar funcionário..." class="px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              Exportar CSV
+            </button>
+            <button id="clearHistoryBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 transition">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              Limpar
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th class="py-2.5 px-3">Funcionário</th>
+                <th class="py-2.5 px-3">Setor</th>
+                <th class="py-2.5 px-3">Saída</th>
+                <th class="py-2.5 px-3">Retorno</th>
+                <th class="py-2.5 px-3">Duração</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3">Método</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const MODEL_URL = 'https://cdn.jsdelivr.net/gh/vladmandic/face-api@1.7.12/model/';
+      const STORAGE_KEY = 'ponto_lanche_facial_v2';
+      const MIN_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes minimum between start and return
+      const SAME_PERSON_NOTICE_COOLDOWN_MS = 3500; // avoid spamming lock alert every 450ms
+
+      const DEFAULT_EMPLOYEES = [
+        { id: 'emp_1', name: 'Ana Paula Silva', code: '101', sector: 'Frente de Caixa', descriptor: null, avatarColor: 'bg-indigo-600' },
+        { id: 'emp_2', name: 'Carlos Eduardo', code: '102', sector: 'Hortifruti', descriptor: null, avatarColor: 'bg-emerald-600' },
+        { id: 'emp_3', name: 'Fernanda Costa', code: '103', sector: 'Açougue', descriptor: null, avatarColor: 'bg-amber-600' },
+        { id: 'emp_4', name: 'Lucas Mendes', code: '104', sector: 'Reposição', descriptor: null, avatarColor: 'bg-sky-600' }
+      ];
+
+      let state = {
+        gasUrl: '',
+        limitMinutes: 15,
+        soundEnabled: true,
+        employees: [...DEFAULT_EMPLOYEES],
+        activeBreaks: [],
+        history: []
+      };
+
+      let activeTab = 'kiosk';
+      let isDetectingFace = false;
+      let modelsLoaded = false;
+      let kioskStream = null;
+      let regStream = null;
+      let detectionTimer = null;
+      let wakeLockSentinel = null;
+      let overlayHideTimer = null;
+      let lastNoticeTimestamp = {}; // empId -> timestamp
+      let pendingDescriptor = null;
+      let confirmCallback = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.employees) && parsed.employees.length > 0) state.employees = parsed.employees;
+            if (Array.isArray(parsed.activeBreaks)) state.activeBreaks = parsed.activeBreaks;
+            if (Array.isArray(parsed.history)) state.history = parsed.history;
+            if (typeof parsed.gasUrl === 'string') state.gasUrl = parsed.gasUrl;
+            if (typeof parsed.limitMinutes === 'number') state.limitMinutes = parsed.limitMinutes;
+            if (typeof parsed.soundEnabled === 'boolean') state.soundEnabled = parsed.soundEnabled;
+          }
+        } catch (e) {
+          console.warn('Erro ao ler armazenamento local:', e);
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          console.warn('Erro ao salvar armazenamento local:', e);
+        }
+      }
+
+      // Screen Wake Lock API (keeps Android/mobile screen awake)
+      function updateWakeLockUI(active, supported = true) {
+        const badge = document.getElementById('wakeLockBadge');
+        if (!supported) {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600';
+          badge.innerHTML = '<i data-lucide="sun" class="w-3 h-3"></i><span>Tela Ativa: Use Ajuste Android</span>';
+        } else if (active) {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800';
+          badge.innerHTML = '<i data-lucide="sun" class="w-3 h-3"></i><span>Tela Sempre Ativa</span>';
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800';
+          badge.innerHTML = '<i data-lucide="sun" class="w-3 h-3"></i><span>Toque p/ Manter Tela</span>';
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) {
+          updateWakeLockUI(false, false);
+          return;
+        }
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          updateWakeLockUI(true, true);
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+            updateWakeLockUI(false, true);
+          });
+        } catch (_) {
+          updateWakeLockUI(false, true);
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && 'wakeLock' in navigator && !wakeLockSentinel) {
+          requestWakeLock();
+        }
+      });
+
+      // Audio chimes
+      function playTone(type) {
+        if (!state.soundEnabled) return;
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          const now = ctx.currentTime;
+          if (type === 'start') {
+            osc.frequency.setValueAtTime(587.33, now);
+            osc.frequency.setValueAtTime(880, now + 0.09);
+            gain.gain.setValueAtTime(0.14, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.start(now);
+            osc.stop(now + 0.28);
+          } else if (type === 'ok') {
+            osc.frequency.setValueAtTime(659.25, now);
+            osc.frequency.setValueAtTime(783.99, now + 0.1);
+            gain.gain.setValueAtTime(0.14, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+            osc.start(now);
+            osc.stop(now + 0.32);
+          } else if (type === 'locked') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(440, now);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            osc.start(now);
+            osc.stop(now + 0.18);
+          } else {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.setValueAtTime(260, now + 0.14);
+            gain.gain.setValueAtTime(0.16, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+            osc.start(now);
+            osc.stop(now + 0.42);
+          }
+        } catch (_) {}
+      }
+
+      function showToast(title, message, variant = 'info') {
+        const container = document.getElementById('toastContainer');
+        const colors = {
+          success: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+          warning: 'bg-amber-50 border-amber-200 text-amber-900',
+          error: 'bg-rose-50 border-rose-200 text-rose-900',
+          info: 'bg-white border-slate-200 text-slate-900'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto rounded-xl border p-3.5 shadow-lg transition-all ${colors[variant] || colors.info}`;
+        el.innerHTML = `<p class="text-xs font-bold">${escapeHtml(title)}</p><p class="text-xs opacity-90 mt-0.5">${escapeHtml(message)}</p>`;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-x-2');
+          setTimeout(() => el.remove(), 250);
+        }, 3600);
+      }
+
+      function showCameraFeedback(title, subtitle, tone) {
+        const box = document.getElementById('cameraFeedbackOverlay');
+        const iconBox = document.getElementById('overlayIconBox');
+        const titleEl = document.getElementById('overlayTitle');
+        const subEl = document.getElementById('overlaySub');
+
+        const styles = {
+          start: {
+            box: 'bg-emerald-600/95 border-emerald-400 text-white',
+            icon: 'bg-white/20 text-white',
+            lucide: 'check-circle-2'
+          },
+          ok: {
+            box: 'bg-indigo-600/95 border-indigo-400 text-white',
+            icon: 'bg-white/20 text-white',
+            lucide: 'log-in'
+          },
+          locked: {
+            box: 'bg-amber-500/95 border-amber-300 text-slate-950',
+            icon: 'bg-slate-950/15 text-slate-950',
+            lucide: 'shield-alert'
+          },
+          overdue: {
+            box: 'bg-rose-600/95 border-rose-400 text-white',
+            icon: 'bg-white/20 text-white',
+            lucide: 'clock-alert'
+          }
+        };
+
+        const s = styles[tone] || styles.start;
+        box.className = `absolute inset-x-3 bottom-3 z-20 rounded-2xl p-3.5 sm:p-4 shadow-2xl border backdrop-blur-md transition-all ${s.box}`;
+        iconBox.className = `w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center shrink-0 ${s.icon}`;
+        iconBox.innerHTML = `<i data-lucide="${s.lucide}" class="w-6 h-6"></i>`;
+        titleEl.textContent = title;
+        subEl.textContent = subtitle;
+        if (window.lucide) lucide.createIcons();
+
+        clearTimeout(overlayHideTimer);
+        overlayHideTimer = setTimeout(() => {
+          box.classList.add('hidden');
+        }, 3000);
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function formatTime(ts) {
+        return new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+
+      function formatShortTime(ts) {
+        return new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      }
+
+      function formatDuration(totalSec) {
+        const abs = Math.abs(Math.floor(totalSec));
+        const m = Math.floor(abs / 60);
+        const s = abs % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      function getInitials(name) {
+        const parts = String(name).trim().split(/\s+/);
+        return ((parts[0]?.[0] || '') + (parts[parts.length - 1]?.[0] || '')).toUpperCase();
+      }
+
+      function hasCompletedBreakToday(empId) {
+        const todayStr = new Date().toLocaleDateString('pt-BR');
+        return state.history.some(h => h.empId === empId && new Date(h.startTime).toLocaleDateString('pt-BR') === todayStr);
+      }
+
+      async function initFaceModels() {
+        const badge = document.getElementById('aiStatusBadge');
+        if (typeof faceapi === 'undefined') {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span>Modo Simulação';
+          return;
+        }
+        try {
+          await Promise.all([
+            faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+            faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+            faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+          ]);
+          modelsLoaded = true;
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span>IA Facial Pronta';
+        } catch (err) {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span>IA Offline (Simulação)';
+        }
+      }
+
+      // Punch Logic with 5-minute anti-duplicidade lock
+      function registerPunch(empId, method = 'Facial', bypassMinInterval = false) {
+        const now = Date.now();
+        const emp = state.employees.find(e => e.id === empId);
+        if (!emp) return false;
+
+        const activeIdx = state.activeBreaks.findIndex(b => b.empId === empId);
+        const banner = document.getElementById('lastPunchBanner');
+        const iconBox = document.getElementById('lastPunchIconBox');
+        const titleEl = document.getElementById('lastPunchTitle');
+        const subEl = document.getElementById('lastPunchSubtitle');
+        const timeEl = document.getElementById('lastPunchTime');
+
+        // Anti-duplicidade: if already on break and less than 5 minutes elapsed
+        if (activeIdx !== -1 && !bypassMinInterval) {
+          const active = state.activeBreaks[activeIdx];
+          const elapsedMs = now - active.startTime;
+          if (elapsedMs < MIN_INTERVAL_MS) {
+            if (!lastNoticeTimestamp[empId] || now - lastNoticeTimestamp[empId] > SAME_PERSON_NOTICE_COOLDOWN_MS) {
+              lastNoticeTimestamp[empId] = now;
+              const waitSec = Math.ceil((MIN_INTERVAL_MS - elapsedMs) / 1000);
+              showCameraFeedback(
+                `${emp.name} já iniciou!`,
+                `Aguarde ${formatDuration(waitSec)} (mín. 5 min) para encerrar. Pode passar o próximo!`,
+                'locked'
+              );
+              playTone('locked');
+              showToast('Trava de 5 min ativa', `${emp.name} acabou de iniciar o lanche. Próximo funcionário pode bater.`, 'warning');
+            }
+            return false;
+          }
+        }
+
+        // Prevent duplicate notice right after punching
+        if (lastNoticeTimestamp[empId] && now - lastNoticeTimestamp[empId] < 4000) {
+          return false;
+        }
+        lastNoticeTimestamp[empId] = now;
+
+        banner.classList.remove('hidden', 'bg-indigo-50', 'border-indigo-200', 'bg-emerald-50', 'border-emerald-200', 'bg-rose-50', 'border-rose-200');
+
+        if (activeIdx === -1) {
+          const alreadyTookToday = hasCompletedBreakToday(emp.id);
+          const newBrk = { id: 'brk_' + now, empId: emp.id, startTime: now };
+          state.activeBreaks.push(newBrk);
+          postToGas({ action: 'startBreak', breakItem: { ...newBrk, empName: emp.name, empCode: emp.code, sector: emp.sector } });
+          const returnDeadline = now + state.limitMinutes * 60 * 1000;
+          banner.classList.add('bg-emerald-50', 'border-emerald-200');
+          iconBox.className = 'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-emerald-600 text-white';
+          iconBox.innerHTML = '<i data-lucide="coffee" class="w-5 h-5"></i>';
+          titleEl.className = 'text-sm font-bold text-emerald-950 truncate';
+          titleEl.textContent = `Lanche iniciado: ${emp.name}${alreadyTookToday ? ' (2º lanche hoje)' : ''}`;
+          subEl.className = 'text-xs text-emerald-800 mt-0.5';
+          subEl.textContent = `Voltar até ${formatShortTime(returnDeadline)} (${state.limitMinutes} min) • Pode passar o próximo!`;
+          timeEl.className = 'text-sm font-bold tabular-nums text-emerald-700 shrink-0';
+          timeEl.textContent = formatTime(now);
+
+          showCameraFeedback(
+            `INICIADO: ${emp.name}`,
+            `Contando ${state.limitMinutes} min (até ${formatShortTime(returnDeadline)}). Pode ir o próximo!`,
+            'start'
+          );
+          playTone('start');
+          showToast('Lanche iniciado', `${emp.name} — retorno até ${formatShortTime(returnDeadline)}.`, 'success');
+        } else {
+          const active = state.activeBreaks[activeIdx];
+          state.activeBreaks.splice(activeIdx, 1);
+          const durationSec = Math.max(1, Math.round((now - active.startTime) / 1000));
+          const limitSec = state.limitMinutes * 60;
+          const exceeded = durationSec > limitSec;
+
+          const histItem = {
+            id: active.id,
+            empId: emp.id,
+            empName: emp.name,
+            empCode: emp.code,
+            sector: emp.sector,
+            startTime: active.startTime,
+            endTime: now,
+            durationSec,
+            durationFormatted: formatDuration(durationSec),
+            exceeded,
+            method
+          };
+          state.history.unshift(histItem);
+          postToGas({ action: 'endBreak', historyItem: histItem });
+
+          if (exceeded) {
+            const extraSec = durationSec - limitSec;
+            banner.classList.add('bg-rose-50', 'border-rose-200');
+            iconBox.className = 'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-rose-600 text-white';
+            iconBox.innerHTML = '<i data-lucide="clock-alert" class="w-5 h-5"></i>';
+            titleEl.className = 'text-sm font-bold text-rose-950 truncate';
+            titleEl.textContent = `Retorno com atraso: ${emp.name}`;
+            subEl.className = 'text-xs text-rose-700 mt-0.5';
+            subEl.textContent = `Total: ${formatDuration(durationSec)} (+${formatDuration(extraSec)} além dos ${state.limitMinutes} min)`;
+            timeEl.className = 'text-sm font-bold tabular-nums text-rose-700 shrink-0';
+            timeEl.textContent = formatTime(now);
+
+            showCameraFeedback(
+              `ATRASO: ${emp.name}`,
+              `Retorno em ${formatDuration(durationSec)} (+${formatDuration(extraSec)}). Pode passar o próximo!`,
+              'overdue'
+            );
+            playTone('alert');
+            showToast('Lanche excedido', `${emp.name} retornou em ${formatDuration(durationSec)}.`, 'warning');
+          } else {
+            banner.classList.add('bg-indigo-50', 'border-indigo-200');
+            iconBox.className = 'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-indigo-600 text-white';
+            iconBox.innerHTML = '<i data-lucide="check-circle-2" class="w-5 h-5"></i>';
+            titleEl.className = 'text-sm font-bold text-indigo-950 truncate';
+            titleEl.textContent = `Retorno no prazo: ${emp.name}`;
+            subEl.className = 'text-xs text-indigo-700 mt-0.5';
+            subEl.textContent = `Duração: ${formatDuration(durationSec)} (dentro dos ${state.limitMinutes} min) • Próximo!`;
+            timeEl.className = 'text-sm font-bold tabular-nums text-indigo-700 shrink-0';
+            timeEl.textContent = formatTime(now);
+
+            showCameraFeedback(
+              `RETORNO OK: ${emp.name}`,
+              `Total ${formatDuration(durationSec)}. Pode passar o próximo!`,
+              'ok'
+            );
+            playTone('ok');
+            showToast('Retorno registrado', `${emp.name} voltou em ${formatDuration(durationSec)}.`, 'info');
+          }
+        }
+
+        saveState();
+        renderAll();
+        if (window.lucide) lucide.createIcons();
+        return true;
+      }
+
+      async function startKioskCamera() {
+        const video = document.getElementById('kioskVideo');
+        const placeholder = document.getElementById('cameraPlaceholder');
+        const btn = document.getElementById('toggleCameraBtn');
+
+        if (kioskStream) {
+          stopKioskCamera();
+          return;
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Câmera indisponível', 'Use os botões de teste rápido abaixo.', 'warning');
+          return;
+        }
+
+        try {
+          kioskStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+          });
+          video.srcObject = kioskStream;
+          await video.play();
+          placeholder.classList.add('hidden');
+          btn.innerHTML = '<i data-lucide="video-off" class="w-4 h-4"></i><span>Desligar Câmera</span>';
+          btn.classList.replace('bg-indigo-600', 'bg-slate-700');
+          btn.classList.replace('hover:bg-indigo-700', 'hover:bg-slate-800');
+          requestWakeLock();
+          if (window.lucide) lucide.createIcons();
+          startFaceDetectionLoop();
+        } catch (err) {
+          showToast('Sem acesso à câmera', 'Permissão negada ou câmera não encontrada. Use o Modo Simulação.', 'warning');
+        }
+      }
+
+      function stopKioskCamera() {
+        if (detectionTimer) {
+          clearInterval(detectionTimer);
+          detectionTimer = null;
+        }
+        if (kioskStream) {
+          kioskStream.getTracks().forEach(t => t.stop());
+          kioskStream = null;
+        }
+        const video = document.getElementById('kioskVideo');
+        const overlay = document.getElementById('kioskOverlay');
+        const placeholder = document.getElementById('cameraPlaceholder');
+        const btn = document.getElementById('toggleCameraBtn');
+        video.srcObject = null;
+        overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
+        placeholder.classList.remove('hidden');
+        btn.innerHTML = '<i data-lucide="video" class="w-4 h-4"></i><span>Ativar Câmera</span>';
+        btn.classList.replace('bg-slate-700', 'bg-indigo-600');
+        btn.classList.replace('hover:bg-slate-800', 'hover:bg-indigo-700');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function startFaceDetectionLoop() {
+        const video = document.getElementById('kioskVideo');
+        const canvas = document.getElementById('kioskOverlay');
+        const options = modelsLoaded ? new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }) : null;
+
+        detectionTimer = setInterval(async () => {
+          if (activeTab !== 'kiosk' || isDetectingFace || !kioskStream || video.readyState < 2 || !modelsLoaded) return;
+          isDetectingFace = true;
+          const displaySize = { width: video.clientWidth, height: video.clientHeight };
+          if (displaySize.width === 0 || displaySize.height === 0) return;
+          faceapi.matchDimensions(canvas, displaySize);
+
+          try {
+            const detections = await faceapi
+              .detectAllFaces(video, options)
+              .withFaceLandmarks()
+              .withFaceDescriptors();
+
+            const resized = faceapi.resizeResults(detections, displaySize);
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const labeled = state.employees
+              .filter(e => Array.isArray(e.descriptor) && e.descriptor.length === 128)
+              .map(e => new faceapi.LabeledFaceDescriptors(e.id, [new Float32Array(e.descriptor)]));
+
+            const matcher = labeled.length > 0 ? new faceapi.FaceMatcher(labeled, 0.52) : null;
+
+            resized.forEach(det => {
+              const box = det.detection.box;
+              const mirroredX = canvas.width - box.x - box.width;
+              let labelText = 'Rosto não cadastrado';
+              let strokeColor = '#f59e0b';
+
+              if (matcher) {
+                const match = matcher.findBestMatch(det.descriptor);
+                if (match.label !== 'unknown') {
+                  const emp = state.employees.find(e => e.id === match.label);
+                  if (emp) {
+                    labelText = emp.name;
+                    strokeColor = '#10b981';
+                    registerPunch(emp.id, 'Facial');
+                  }
+                }
+              }
+
+              ctx.strokeStyle = strokeColor;
+              ctx.lineWidth = 3;
+              ctx.strokeRect(mirroredX, box.y, box.width, box.height);
+              ctx.fillStyle = strokeColor;
+              ctx.fillRect(mirroredX, Math.max(0, box.y - 26), Math.max(box.width, 160), 26);
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 12px Inter, sans-serif';
+              ctx.fillText(labelText, mirroredX + 8, Math.max(17, box.y - 8));
+            });
+          } catch (_) {} finally {
+            isDetectingFace = false;
+          }
+        }, 450);
+      }
+
+      async function startRegCamera() {
+        const box = document.getElementById('regCameraBox');
+        const video = document.getElementById('regVideo');
+        const capBtn = document.getElementById('captureFaceBtn');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Câmera indisponível', 'Use o botão "Enviar Foto".', 'warning');
+          return;
+        }
+        try {
+          regStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+          video.srcObject = regStream;
+          await video.play();
+          box.classList.remove('hidden');
+          capBtn.classList.remove('hidden');
+        } catch (err) {
+          showToast('Sem acesso à câmera', 'Use a opção "Enviar Foto".', 'warning');
+        }
+      }
+
+      function stopRegCamera() {
+        if (regStream) {
+          regStream.getTracks().forEach(t => t.stop());
+          regStream = null;
+        }
+        document.getElementById('regCameraBox').classList.add('hidden');
+        document.getElementById('captureFaceBtn').classList.add('hidden');
+      }
+
+      async function extractDescriptorFromElement(mediaEl) {
+        const canvas = document.createElement('canvas');
+        const w = mediaEl.videoWidth || mediaEl.naturalWidth || 320;
+        const h = mediaEl.videoHeight || mediaEl.naturalHeight || 240;
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(mediaEl, 0, 0, w, h);
+        const previewDataUrl = canvas.toDataURL('image/jpeg', 0.65);
+
+        if (!modelsLoaded) {
+          return { descriptor: null, previewDataUrl, noAi: true };
+        }
+        const det = await faceapi
+          .detectSingleFace(mediaEl, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 }))
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+        if (!det) return null;
+        return { descriptor: Array.from(det.descriptor), previewDataUrl, noAi: false };
+      }
+
+      function setCapturedFace(result) {
+        pendingDescriptor = result.descriptor;
+        const statusEl = document.getElementById('captureStatusText');
+        const previewBox = document.getElementById('regPreviewBox');
+        const previewImg = document.getElementById('regPreviewImg');
+        previewImg.src = result.previewDataUrl;
+        previewBox.classList.remove('hidden');
+        previewBox.classList.add('flex');
+        statusEl.textContent = result.noAi ? 'Sem IA (use simulação)' : 'Vetor 128 pts pronto';
+        statusEl.className = 'text-xs font-semibold text-emerald-700';
+      }
+
+      function renderQuickSim() {
+        const grid = document.getElementById('quickSimGrid');
+        if (state.employees.length === 0) {
+          grid.innerHTML = '<p class="text-xs text-slate-500 col-span-2">Cadastre um funcionário na aba Funcionários para testar.</p>';
+          return;
+        }
+        const now = Date.now();
+        grid.innerHTML = state.employees.map(emp => {
+          const active = state.activeBreaks.find(b => b.empId === emp.id);
+          const isLocked = active && (now - active.startTime < MIN_INTERVAL_MS);
+          let pillText = 'Iniciar 15m';
+          let pillCls = 'bg-white border border-slate-200 text-slate-700';
+          if (active) {
+            if (isLocked) {
+              pillText = 'Trava 5m';
+              pillCls = 'bg-amber-100 text-amber-800';
+            } else {
+              pillText = 'Bater Retorno';
+              pillCls = 'bg-indigo-100 text-indigo-800';
+            }
+          }
+          return `
+            <button type="button" data-sim-id="${escapeHtml(emp.id)}"
+              class="flex items-center justify-between gap-2.5 p-3 rounded-xl border text-left transition active:scale-[0.99] ${
+                active ? 'bg-amber-50/70 border-amber-200 hover:bg-amber-100' : 'bg-slate-50 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
+              }">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-lg ${emp.avatarColor || 'bg-indigo-600'} text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  ${escapeHtml(getInitials(emp.name))}
+                </div>
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(emp.name)}</p>
+                  <p class="text-[11px] text-slate-500 truncate">${escapeHtml(emp.sector)}</p>
+                </div>
+              </div>
+              <span data-sim-pill="${escapeHtml(emp.id)}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${pillCls}">${pillText}</span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function renderActiveLists() {
+        const now = Date.now();
+        const limitSec = state.limitMinutes * 60;
+        const count = state.activeBreaks.length;
+
+        document.getElementById('activeCountBadge').textContent = count;
+        document.getElementById('kpiActiveNow').textContent = count;
+
+        const kioskList = document.getElementById('kioskActiveList');
+        const activeGrid = document.getElementById('activeCardsGrid');
+
+        if (count === 0) {
+          const emptyHtml = `
+            <div class="flex flex-col items-center justify-center text-center py-8 px-4 text-slate-400">
+              <i data-lucide="coffee" class="w-8 h-8 mb-2 opacity-60"></i>
+              <p class="text-xs font-medium text-slate-500">Nenhum funcionário em lanche no momento.</p>
+            </div>`;
+          kioskList.innerHTML = emptyHtml;
+          activeGrid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8">${emptyHtml}</div>`;
+          return;
+        }
+
+        const items = state.activeBreaks.map(brk => {
+          const emp = state.employees.find(e => e.id === brk.empId) || { name: 'Desconhecido', sector: '-', code: '-' };
+          const elapsedSec = Math.floor((now - brk.startTime) / 1000);
+          const remainingSec = limitSec - elapsedSec;
+          const pct = Math.min(100, Math.round((elapsedSec / limitSec) * 100));
+          const isOverdue = remainingSec < 0;
+          const isWarning = !isOverdue && remainingSec <= 180;
+          return { brk, emp, elapsedSec, remainingSec, pct, isOverdue, isWarning };
+        });
+
+        kioskList.innerHTML = items.map(({ brk, emp, remainingSec, isOverdue, isWarning }) => {
+          const badgeCls = isOverdue
+            ? 'bg-rose-100 text-rose-800'
+            : isWarning
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-emerald-100 text-emerald-800';
+          const timerLabel = isOverdue
+            ? `EXCEDIDO +${formatDuration(remainingSec)}`
+            : `${formatDuration(remainingSec)} rest.`;
+          return `
+            <div class="flex items-center justify-between gap-2 p-3 rounded-xl border ${isOverdue ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200 bg-slate-50'}">
+              <div class="min-w-0">
+                <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(emp.name)}</p>
+                <p class="text-[11px] text-slate-500">Saída: ${formatShortTime(brk.startTime)} • ${escapeHtml(emp.sector)}</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span data-timer-kiosk="${escapeHtml(emp.id)}" class="px-2 py-1 rounded-lg text-xs font-bold tabular-nums ${badgeCls}">${timerLabel}</span>
+                <button type="button" data-return-id="${escapeHtml(emp.id)}" title="Registrar retorno manual" class="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 transition">
+                  <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        activeGrid.innerHTML = items.map(({ brk, emp, elapsedSec, remainingSec, pct, isOverdue, isWarning }) => {
+          const cardBorder = isOverdue ? 'border-rose-300 pulse-overdue' : isWarning ? 'border-amber-300' : 'border-slate-200';
+          const barColor = isOverdue ? 'bg-rose-500' : isWarning ? 'bg-amber-500' : 'bg-emerald-500';
+          const textColor = isOverdue ? 'text-rose-600' : isWarning ? 'text-amber-600' : 'text-emerald-600';
+          return `
+            <div class="bg-white rounded-2xl border ${cardBorder} shadow-sm p-5 flex flex-col gap-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">${escapeHtml(emp.name)}</h3>
+                  <p class="text-xs text-slate-500">Mat. ${escapeHtml(emp.code)} • ${escapeHtml(emp.sector)}</p>
+                </div>
+                <span data-status-card="${escapeHtml(emp.id)}" class="px-2.5 py-1 rounded-full text-xs font-bold ${isOverdue ? 'bg-rose-100 text-rose-700' : 'bg-indigo-50 text-indigo-700'}">
+                  ${isOverdue ? 'Atrasado' : 'No prazo'}
+                </span>
+              </div>
+              <div class="flex items-baseline justify-between">
+                <span data-timer-card="${escapeHtml(emp.id)}" class="text-2xl font-extrabold tabular-nums ${textColor}">
+                  ${isOverdue ? `+${formatDuration(remainingSec)}` : formatDuration(remainingSec)}
+                </span>
+                <span data-elapsed-card="${escapeHtml(emp.id)}" class="text-xs text-slate-500">Saída ${formatShortTime(brk.startTime)} (${formatDuration(elapsedSec)} decorridos)</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div data-bar-card="${escapeHtml(emp.id)}" class="h-full ${barColor} transition-all" style="width: ${pct}%"></div>
+              </div>
+              <button type="button" data-return-id="${escapeHtml(emp.id)}" class="mt-1 w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition">
+                Registrar Retorno Manual
+              </button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderEmployees() {
+        document.getElementById('empCountBadge').textContent = state.employees.length;
+        const q = (document.getElementById('empSearchInput').value || '').toLowerCase().trim();
+        const filtered = state.employees.filter(e =>
+          e.name.toLowerCase().includes(q) ||
+          e.sector.toLowerCase().includes(q) ||
+          String(e.code).toLowerCase().includes(q)
+        );
+        const list = document.getElementById('employeeList');
+        if (filtered.length === 0) {
+          list.innerHTML = '<p class="text-xs text-slate-500 py-6 text-center">Nenhum funcionário encontrado.</p>';
+          return;
+        }
+        list.innerHTML = filtered.map(emp => {
+          const hasFace = Array.isArray(emp.descriptor) && emp.descriptor.length === 128;
+          return `
+            <div class="py-3 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl ${emp.avatarColor || 'bg-indigo-600'} text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  ${escapeHtml(getInitials(emp.name))}
+                </div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(emp.name)}</p>
+                  <p class="text-xs text-slate-500 truncate">Mat. ${escapeHtml(emp.code)} • ${escapeHtml(emp.sector)}</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${hasFace ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                  ${hasFace ? 'Biometria ativa' : 'Sem biometria'}
+                </span>
+                <button type="button" data-del-emp="${escapeHtml(emp.id)}" title="Remover funcionário" class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderHistory() {
+        const todayStr = new Date().toLocaleDateString('pt-BR');
+        const todayRows = state.history.filter(h => new Date(h.startTime).toLocaleDateString('pt-BR') === todayStr);
+        document.getElementById('kpiOnTimeToday').textContent = todayRows.filter(h => !h.exceeded).length;
+        document.getElementById('kpiOverdueToday').textContent = todayRows.filter(h => h.exceeded).length;
+
+        const periodFilter = document.getElementById('historyPeriodFilter').value;
+        const statusFilter = document.getElementById('historyStatusFilter').value;
+        const search = (document.getElementById('historySearchInput').value || '').toLowerCase().trim();
+
+        const rows = state.history.filter(h => {
+          if (periodFilter === 'today' && new Date(h.startTime).toLocaleDateString('pt-BR') !== todayStr) return false;
+          if (statusFilter === 'ok' && h.exceeded) return false;
+          if (statusFilter === 'overdue' && !h.exceeded) return false;
+          if (search && !h.empName.toLowerCase().includes(search) && !h.sector.toLowerCase().includes(search)) return false;
+          return true;
+        });
+
+        const tbody = document.getElementById('historyTableBody');
+        if (rows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-xs text-slate-500">Nenhum registro encontrado para este filtro.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = rows.map(h => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-semibold text-slate-900">${escapeHtml(h.empName)}</td>
+            <td class="py-2.5 px-3 text-slate-600 text-xs">${escapeHtml(h.sector)}</td>
+            <td class="py-2.5 px-3 tabular-nums text-xs text-slate-700">${formatTime(h.startTime)}</td>
+            <td class="py-2.5 px-3 tabular-nums text-xs text-slate-700">${formatTime(h.endTime)}</td>
+            <td class="py-2.5 px-3 tabular-nums font-semibold text-xs text-slate-900">${formatDuration(h.durationSec)}</td>
+            <td class="py-2.5 px-3">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${h.exceeded ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
+                ${h.exceeded ? 'Excedido' : 'No prazo'}
+              </span>
+            </td>
+            <td class="py-2.5 px-3 text-xs text-slate-500">${escapeHtml(h.method || 'Facial')}</td>
+          </tr>
+        `).join('');
+      }
+
+      function renderAll() {
+        renderQuickSim();
+        renderActiveLists();
+        renderEmployees();
+        renderHistory();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function openConfirm(title, message, onOk) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        confirmCallback = onOk;
+        const modal = document.getElementById('confirmModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeConfirm() {
+        const modal = document.getElementById('confirmModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        confirmCallback = null;
+      }
+
+      // Fullscreen Kiosk mode
+      function enterKioskFullscreen() {
+        document.body.classList.add('kiosk-fullscreen');
+        requestWakeLock();
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      }
+
+      function exitKioskFullscreen() {
+        document.body.classList.remove('kiosk-fullscreen');
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+
+      document.getElementById('fullscreenBtn').addEventListener('click', enterKioskFullscreen);
+      document.getElementById('exitFullscreenBtn').addEventListener('click', exitKioskFullscreen);
+      document.getElementById('wakeLockBadge').addEventListener('click', requestWakeLock);
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          activeTab = target;
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            b.classList.remove('border-indigo-600', 'text-indigo-600', 'font-semibold');
+            b.classList.add('border-transparent', 'text-slate-600', 'font-medium');
+          });
+          btn.classList.add('border-indigo-600', 'text-indigo-600', 'font-semibold');
+          btn.classList.remove('border-transparent', 'text-slate-600', 'font-medium');
+
+          document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.add('hidden'));
+          const activePanel = document.getElementById(`tab-${target}`);
+          activePanel.classList.remove('hidden');
+          if (target === 'active' || target === 'history') activePanel.classList.add('flex');
+          if (target !== 'employees') stopRegCamera();
+        });
+      });
+
+      document.getElementById('toggleCameraBtn').addEventListener('click', startKioskCamera);
+
+      document.getElementById('soundToggleBtn').addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        saveState();
+        const icon = document.getElementById('soundIcon');
+        icon.setAttribute('data-lucide', state.soundEnabled ? 'volume-2' : 'volume-x');
+        if (window.lucide) lucide.createIcons();
+        showToast(state.soundEnabled ? 'Som ativado' : 'Som silenciado', 'Preferência salva.', 'info');
+      });
+
+      document.getElementById('limitMinutesInput').addEventListener('change', (e) => {
+        const val = parseInt(e.target.value, 10);
+        if (!isNaN(val) && val >= 1 && val <= 120) {
+          state.limitMinutes = val;
+          saveState();
+          renderActiveLists();
+          showToast('Limite atualizado', `Tempo de lanche ajustado para ${val} minutos.`, 'info');
+        }
+      });
+
+      document.getElementById('quickSimGrid').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-sim-id]');
+        if (!btn) return;
+        const empId = btn.dataset.simId;
+        lastNoticeTimestamp[empId] = 0; // allow immediate feedback click on sim button
+        registerPunch(empId, 'Simulação', false);
+      });
+
+      document.addEventListener('click', (e) => {
+        const retBtn = e.target.closest('[data-return-id]');
+        if (retBtn) {
+          const empId = retBtn.dataset.returnId;
+          lastNoticeTimestamp[empId] = 0;
+          registerPunch(empId, 'Manual', true);
+          return;
+        }
+        const delBtn = e.target.closest('[data-del-emp]');
+        if (delBtn) {
+          const empId = delBtn.dataset.delEmp;
+          const emp = state.employees.find(x => x.id === empId);
+          if (!emp) return;
+          openConfirm('Remover funcionário', `Deseja excluir ${emp.name} do cadastro?`, () => {
+            state.employees = state.employees.filter(x => x.id !== empId);
+            state.activeBreaks = state.activeBreaks.filter(b => b.empId !== empId);
+            postToGas({ action: 'deleteEmployee', empId });
+            saveState();
+            renderAll();
+            showToast('Funcionário removido', `${emp.name} foi excluído.`, 'info');
+          });
+        }
+      });
+
+      document.getElementById('openRegCamBtn').addEventListener('click', startRegCamera);
+
+      document.getElementById('captureFaceBtn').addEventListener('click', async () => {
+        const video = document.getElementById('regVideo');
+        const res = await extractDescriptorFromElement(video);
+        if (!res) {
+          showToast('Rosto não detectado', 'Olhe de frente para a câmera em local iluminado.', 'warning');
+          return;
+        }
+        setCapturedFace(res);
+        stopRegCamera();
+        showToast('Rosto capturado', 'Vetor biométrico pronto para salvar.', 'success');
+      });
+
+      document.getElementById('photoUploadInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = async () => {
+            const res = await extractDescriptorFromElement(img);
+            if (!res) {
+              showToast('Rosto não encontrado', 'Não foi possível localizar um rosto nítido nessa foto.', 'warning');
+              return;
+            }
+            setCapturedFace(res);
+            showToast('Foto processada', 'Vetor biométrico pronto para salvar.', 'success');
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      document.getElementById('employeeForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('empName').value.trim();
+        const code = document.getElementById('empCode').value.trim();
+        const sector = document.getElementById('empSector').value.trim();
+        if (!name || !code || !sector) return;
+
+        const colors = ['bg-indigo-600', 'bg-emerald-600', 'bg-amber-600', 'bg-sky-600', 'bg-violet-600'];
+        const newEmp = {
+          id: 'emp_' + Date.now(),
+          name,
+          code,
+          sector,
+          descriptor: pendingDescriptor,
+          avatarColor: colors[state.employees.length % colors.length]
+        };
+        state.employees.push(newEmp);
+        postToGas({ action: 'addEmployee', employee: newEmp });
+
+        pendingDescriptor = null;
+        e.target.reset();
+        document.getElementById('regPreviewBox').classList.add('hidden');
+        document.getElementById('captureStatusText').textContent = 'Nenhuma face capturada';
+        document.getElementById('captureStatusText').className = 'text-xs font-medium text-slate-500';
+
+        saveState();
+        renderAll();
+        showToast('Cadastro concluído', `${name} foi adicionado ao ponto de lanche.`, 'success');
+      });
+
+      document.getElementById('empSearchInput').addEventListener('input', renderEmployees);
+      document.getElementById('historyPeriodFilter').addEventListener('change', renderHistory);
+      document.getElementById('historyStatusFilter').addEventListener('change', renderHistory);
+      document.getElementById('historySearchInput').addEventListener('input', renderHistory);
+
+      document.getElementById('exportCsvBtn').addEventListener('click', () => {
+        if (state.history.length === 0) {
+          showToast('Nada para exportar', 'Não há registros no histórico ainda.', 'warning');
+          return;
+        }
+        const header = ['Funcionario', 'Matricula', 'Setor', 'Data', 'Saida', 'Retorno', 'Duracao', 'Status', 'Metodo'];
+        const lines = state.history.map(h => {
+          const d = new Date(h.startTime).toLocaleDateString('pt-BR');
+          return [
+            `"${h.empName.replace(/"/g, '""')}"`,
+            `"${h.empCode}"`,
+            `"${h.sector.replace(/"/g, '""')}"`,
+            d,
+            formatTime(h.startTime),
+            formatTime(h.endTime),
+            formatDuration(h.durationSec),
+            h.exceeded ? 'Excedido' : 'No prazo',
+            h.method || 'Facial'
+          ].join(';');
+        });
+        const csv = '\uFEFF' + [header.join(';'), ...lines].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `controle_lanche_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+        if (state.history.length === 0) return;
+        openConfirm('Limpar histórico', 'Deseja apagar todos os registros concluídos do histórico?', () => {
+          state.history = [];
+          saveState();
+          renderHistory();
+          showToast('Histórico limpo', 'Todos os registros foram removidos.', 'info');
+        });
+      });
+
+      document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirm);
+      document.getElementById('confirmOkBtn').addEventListener('click', () => {
+        if (confirmCallback) confirmCallback();
+        closeConfirm();
+      });
+
+      function updateClock() {
+        const now = new Date();
+        document.getElementById('liveClock').textContent = now.toLocaleTimeString('pt-BR');
+        document.getElementById('liveDate').textContent = now.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+      }
+
+      async function postToGas(payload) {
+        if (!state.gasUrl || !state.gasUrl.startsWith('https://')) return;
+        try {
+          await fetch(state.gasUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+        } catch (e) {
+          console.warn('Erro ao enviar para Google Sheets:', e);
+        }
+      }
+
+      async function syncFromGas() {
+        if (!state.gasUrl || !state.gasUrl.startsWith('https://')) return;
+        try {
+          const res = await fetch(state.gasUrl);
+          const data = await res.json();
+          if (data && data.ok) {
+            if (Array.isArray(data.employees) && data.employees.length > 0) state.employees = data.employees;
+            if (Array.isArray(data.activeBreaks)) state.activeBreaks = data.activeBreaks;
+            if (data.config && typeof data.config.limitMinutes === 'number') state.limitMinutes = data.config.limitMinutes;
+            saveState();
+            renderAll();
+            showToast('Sincronizado', 'Dados carregados do Google Sheets.', 'success');
+          }
+        } catch (e) {
+          showToast('Aviso de nuvem', 'Não foi possível ler do Google Sheets agora.', 'warning');
+        }
+      }
+
+      document.getElementById('cloudConfigBtn').addEventListener('click', () => {
+        document.getElementById('gasUrlInput').value = state.gasUrl || '';
+        const m = document.getElementById('cloudModal');
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      });
+      document.getElementById('closeCloudModalBtn').addEventListener('click', () => {
+        const m = document.getElementById('cloudModal');
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+      });
+      document.getElementById('saveCloudUrlBtn').addEventListener('click', () => {
+        state.gasUrl = document.getElementById('gasUrlInput').value.trim();
+        saveState();
+        document.getElementById('cloudBtnLabel').textContent = state.gasUrl ? 'Nuvem ON' : 'Nuvem';
+        const m = document.getElementById('cloudModal');
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+        showToast('Configuração salva', state.gasUrl ? 'Integração Google Sheets ativada.' : 'Modo local ativado.', 'info');
+      });
+      document.getElementById('syncCloudNowBtn').addEventListener('click', syncFromGas);
+
+      loadState();
+      if (state.gasUrl) document.getElementById('cloudBtnLabel').textContent = 'Nuvem ON';
+      document.getElementById('limitMinutesInput').value = state.limitMinutes;
+      updateClock();
+      renderAll();
+      initFaceModels();
+      requestWakeLock();
+
+      function updateActiveTimersOnly() {
+        const now = Date.now();
+        const limitSec = state.limitMinutes * 60;
+        state.activeBreaks.forEach(brk => {
+          const elapsedSec = Math.floor((now - brk.startTime) / 1000);
+          const remainingSec = limitSec - elapsedSec;
+          const pct = Math.min(100, Math.round((elapsedSec / limitSec) * 100));
+          const isOverdue = remainingSec < 0;
+          const isWarning = !isOverdue && remainingSec <= 180;
+
+          const kioskBadge = document.querySelector(`[data-timer-kiosk="${brk.empId}"]`);
+          if (kioskBadge) {
+            kioskBadge.textContent = isOverdue ? `EXCEDIDO +${formatDuration(remainingSec)}` : `${formatDuration(remainingSec)} rest.`;
+            kioskBadge.className = `px-2 py-1 rounded-lg text-xs font-bold tabular-nums ${
+              isOverdue ? 'bg-rose-100 text-rose-800' : isWarning ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+            }`;
+          }
+
+          const cardTimer = document.querySelector(`[data-timer-card="${brk.empId}"]`);
+          if (cardTimer) {
+            cardTimer.textContent = isOverdue ? `+${formatDuration(remainingSec)}` : formatDuration(remainingSec);
+            cardTimer.className = `text-2xl font-extrabold tabular-nums ${
+              isOverdue ? 'text-rose-600' : isWarning ? 'text-amber-600' : 'text-emerald-600'
+            }`;
+          }
+
+          const cardElapsed = document.querySelector(`[data-elapsed-card="${brk.empId}"]`);
+          if (cardElapsed) {
+            cardElapsed.textContent = `Saída ${formatShortTime(brk.startTime)} (${formatDuration(elapsedSec)} decorridos)`;
+          }
+
+          const cardBar = document.querySelector(`[data-bar-card="${brk.empId}"]`);
+          if (cardBar) {
+            cardBar.style.width = `${pct}%`;
+            cardBar.className = `h-full transition-all ${isOverdue ? 'bg-rose-500' : isWarning ? 'bg-amber-500' : 'bg-emerald-500'}`;
+          }
+
+          const cardStatus = document.querySelector(`[data-status-card="${brk.empId}"]`);
+          if (cardStatus) {
+            cardStatus.textContent = isOverdue ? 'Atrasado' : 'No prazo';
+            cardStatus.className = `px-2.5 py-1 rounded-full text-xs font-bold ${
+              isOverdue ? 'bg-rose-100 text-rose-700' : 'bg-indigo-50 text-indigo-700'
+            }`;
+          }
+
+          const simPill = document.querySelector(`[data-sim-pill="${brk.empId}"]`);
+          if (simPill) {
+            const isLocked = now - brk.startTime < MIN_INTERVAL_MS;
+            simPill.textContent = isLocked ? 'Trava 5m' : 'Bater Retorno';
+            simPill.className = `px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
+              isLocked ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'
+            }`;
+          }
+        });
+      }
+
+      setInterval(() => {
+        updateClock();
+        if (state.activeBreaks.length > 0) {
+          updateActiveTimersOnly();
+        }
+      }, 1000);
+    })();
+  </script>
+</body>
+</html>
