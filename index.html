@@ -561,6 +561,25 @@
         } catch (_) {}
       }
 
+      function speakPt(text) {
+        if (!state.soundEnabled || !('speechSynthesis' in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'pt-BR';
+          utter.rate = 1.08;
+          utter.pitch = 1.0;
+          const voices = window.speechSynthesis.getVoices();
+          const ptVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('pt'));
+          if (ptVoice) utter.voice = ptVoice;
+          window.speechSynthesis.speak(utter);
+        } catch (_) {}
+      }
+
+      function firstNameOf(fullName) {
+        return String(fullName || '').trim().split(/\s+/)[0] || 'colaborador';
+      }
+
       function showToast(title, message, variant = 'info') {
         const container = document.getElementById('toastContainer');
         const colors = {
@@ -704,6 +723,7 @@
                 'locked'
               );
               playTone('locked');
+              speakPt(`${firstNameOf(emp.name)}, aguarde 5 minutos. Pode passar o próximo.`);
               showToast('Trava de 5 min ativa', `${emp.name} acabou de iniciar o lanche. Próximo funcionário pode bater.`, 'warning');
             }
             return false;
@@ -740,6 +760,7 @@
             'start'
           );
           playTone('start');
+          speakPt(`Bom lanche, ${firstNameOf(emp.name)}. Pode passar o próximo.`);
           showToast('Lanche iniciado', `${emp.name} — retorno até ${formatShortTime(returnDeadline)}.`, 'success');
         } else {
           const active = state.activeBreaks[activeIdx];
@@ -782,6 +803,7 @@
               'overdue'
             );
             playTone('alert');
+            speakPt(`Atenção, ${firstNameOf(emp.name)}, lanche excedido.`);
             showToast('Lanche excedido', `${emp.name} retornou em ${formatDuration(durationSec)}.`, 'warning');
           } else {
             banner.classList.add('bg-indigo-50', 'border-indigo-200');
@@ -800,6 +822,7 @@
               'ok'
             );
             playTone('ok');
+            speakPt(`Retorno registrado, ${firstNameOf(emp.name)}.`);
             showToast('Retorno registrado', `${emp.name} voltou em ${formatDuration(durationSec)}.`, 'info');
           }
         }
