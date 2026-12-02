@@ -432,6 +432,7 @@
   <script>
     (() => {
       const MODEL_URL = 'https://cdn.jsdelivr.net/gh/vladmandic/face-api@1.7.12/model/';
+      const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyHuxgugRm22eLq6kIuWTFOj9AoR-QyYJ0aq6yW1tyGPyHLGgSLkK4mzGwZeHOH6L9diA/exec';
       const STORAGE_KEY = 'ponto_lanche_facial_v2';
       const MIN_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes minimum between start and return
       const SAME_PERSON_NOTICE_COOLDOWN_MS = 3500; // avoid spamming lock alert every 450ms
@@ -444,7 +445,7 @@
       ];
 
       let state = {
-        gasUrl: '',
+        gasUrl: DEFAULT_GAS_URL,
         limitMinutes: 15,
         soundEnabled: true,
         employees: [...DEFAULT_EMPLOYEES],
@@ -472,7 +473,7 @@
             if (Array.isArray(parsed.employees) && parsed.employees.length > 0) state.employees = parsed.employees;
             if (Array.isArray(parsed.activeBreaks)) state.activeBreaks = parsed.activeBreaks;
             if (Array.isArray(parsed.history)) state.history = parsed.history;
-            if (typeof parsed.gasUrl === 'string') state.gasUrl = parsed.gasUrl;
+            if (typeof parsed.gasUrl === 'string' && parsed.gasUrl.trim()) state.gasUrl = parsed.gasUrl;
             if (typeof parsed.limitMinutes === 'number') state.limitMinutes = parsed.limitMinutes;
             if (typeof parsed.soundEnabled === 'boolean') state.soundEnabled = parsed.soundEnabled;
           }
