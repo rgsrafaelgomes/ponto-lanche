@@ -1458,7 +1458,7 @@
         }
       }
 
-      async function syncFromGas() {
+      async function syncFromGas(silent = false) {
         if (!state.gasUrl || !state.gasUrl.startsWith('https://')) return;
         try {
           const res = await fetch(state.gasUrl);
@@ -1466,13 +1466,16 @@
           if (data && data.ok) {
             if (Array.isArray(data.employees) && data.employees.length > 0) state.employees = data.employees;
             if (Array.isArray(data.activeBreaks)) state.activeBreaks = data.activeBreaks;
-            if (data.config && typeof data.config.limitMinutes === 'number') state.limitMinutes = data.config.limitMinutes;
+            if (data.config && typeof data.config.limitMinutes === 'number') {
+              state.limitMinutes = data.config.limitMinutes;
+              document.getElementById('limitMinutesInput').value = state.limitMinutes;
+            }
             saveState();
             renderAll();
-            showToast('Sincronizado', 'Dados carregados do Google Sheets.', 'success');
+            if (!silent) showToast('Sincronizado', 'Dados carregados do Google Sheets.', 'success');
           }
         } catch (e) {
-          showToast('Aviso de nuvem', 'Não foi possível ler do Google Sheets agora.', 'warning');
+          if (!silent) showToast('Aviso de nuvem', 'Não foi possível ler do Google Sheets agora.', 'warning');
         }
       }
 
@@ -1494,12 +1497,24 @@
         const m = document.getElementById('cloudModal');
         m.classList.add('hidden');
         m.classList.remove('flex');
-        showToast('Configuração salva', state.gasUrl ? 'Integração Google Sheets ativada.' : 'Modo local ativado.', 'info');
+        showToast('Configuração salva', state.gasUrl ? 'Sincronizando com Google Sheets...' : 'Modo local ativado.', 'info');
+        if (state.gasUrl) syncFromGas(false);
       });
-      document.getElementById('syncCloudNowBtn').addEventListener('click', syncFromGas);
+      document.getElementById('syncCloudNowBtn').addEventListener('click', () => syncFromGas(false));
 
       loadState();
-      if (state.gasUrl) document.getElementById('cloudBtnLabel').textContent = 'Nuvem ON';
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const apiParam = params.get('api');
+        if (apiParam && apiParam.startsWith('https://')) {
+          state.gasUrl = apiParam.trim();
+          saveState();
+        }
+      } catch (_) {}
+      if (state.gasUrl) {
+        document.getElementById('cloudBtnLabel').textContent = 'Nuvem ON';
+        syncFromGas(true);
+      }
       document.getElementById('limitMinutesInput').value = state.limitMinutes;
       updateClock();
       renderAll();
