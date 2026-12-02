@@ -455,6 +455,7 @@
 
       let activeTab = 'kiosk';
       let isDetectingFace = false;
+      let candidateMatch = { empId: null, hits: 0 };
       let modelsLoaded = false;
       let kioskStream = null;
       let regStream = null;
@@ -903,23 +904,43 @@
               .filter(e => Array.isArray(e.descriptor) && e.descriptor.length === 128)
               .map(e => new faceapi.LabeledFaceDescriptors(e.id, [new Float32Array(e.descriptor)]));
 
-            const matcher = labeled.length > 0 ? new faceapi.FaceMatcher(labeled, 0.52) : null;
+            const STRICT_THRESHOLD = 0.40;
+            const MIN_MARGIN = 0.05;
 
             resized.forEach(det => {
               const box = det.detection.box;
               const mirroredX = canvas.width - box.x - box.width;
-              let labelText = 'Rosto não cadastrado';
+              let labelText = 'Rosto não reconhecido';
               let strokeColor = '#f59e0b';
 
-              if (matcher) {
-                const match = matcher.findBestMatch(det.descriptor);
-                if (match.label !== 'unknown') {
-                  const emp = state.employees.find(e => e.id === match.label);
+              if (labeled.length > 0) {
+                // Compute distance to every registered employee to prevent sibling/lookalike confusion
+                const ranked = labeled.map(item => ({
+                  id: item.label,
+                  dist: faceapi.euclideanDistance(det.descriptor, item.descriptors[0])
+                })).sort((a, b) => a.dist - b.dist);
+
+                const best = ranked[0];
+                const second = ranked[1];
+                const isClearMargin = !second || (second.dist - best.dist) >= MIN_MARGIN;
+
+                if (best && best.dist <= STRICT_THRESHOLD && isClearMargin) {
+                  const emp = state.employees.find(e => e.id === best.id);
                   if (emp) {
-                    labelText = emp.name;
-                    strokeColor = '#10b981';
-                    registerPunch(emp.id, 'Facial');
+                    if (candidateMatch.empId === emp.id) {
+                      candidateMatch.hits += 1;
+                    } else {
+                      candidateMatch = { empId: emp.id, hits: 1 };
+                    }
+                    labelText = candidateMatch.hits >= 2 ? emp.name : `Confirmando ${emp.name}...`;
+                    strokeColor = candidateMatch.hits >= 2 ? '#10b981' : '#38bdf8';
+                    if (candidateMatch.hits >= 2) {
+                      registerPunch(emp.id, 'Facial');
+                      candidateMatch = { empId: null, hits: 0 };
+                    }
                   }
+                } else {
+                  candidateMatch = { empId: null, hits: 0 };
                 }
               }
 
@@ -979,7 +1000,7 @@
           return { descriptor: null, previewDataUrl, noAi: true };
         }
         const det = await faceapi
-          .detectSingleFace(mediaEl, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 }))
+          .detectSingleFace(mediaEl, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.50 }))
           .withFaceLandmarks()
           .withFaceDescriptor();
         if (!det) return null;
@@ -1088,7 +1109,7 @@
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <span data-timer-kiosk="${escapeHtml(emp.id)}" class="px-2 py-1 rounded-lg text-xs font-bold tabular-nums ${badgeCls}">${timerLabel}</span>
-                <button type="button" data-return-id="${escapeHtml(emp.id)}" title="Registrar retorno manual" class="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 transition">
+                <button type="button" data-end-brk-id="${escapeHtml(brk.id)}" data-return-id="${escapeHtml(emp.id)}" title="Registrar retorno manual" class="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 transition">
                   <i data-lucide="check" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
@@ -1120,7 +1141,7 @@
               <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                 <div data-bar-card="${escapeHtml(emp.id)}" class="h-full ${barColor} transition-all" style="width: ${pct}%"></div>
               </div>
-              <button type="button" data-return-id="${escapeHtml(emp.id)}" class="mt-1 w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition">
+              <button type="button" data-end-brk-id="${escapeHtml(brk.id)}" data-return-id="${escapeHtml(emp.id)}" class="mt-1 w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition">
                 Registrar Retorno Manual
               </button>
             </div>
@@ -1301,11 +1322,42 @@
       });
 
       document.addEventListener('click', (e) => {
-        const retBtn = e.target.closest('[data-return-id]');
+        const retBtn = e.target.closest('[data-end-brk-id], [data-return-id]');
         if (retBtn) {
+          const brkId = retBtn.dataset.endBrkId;
           const empId = retBtn.dataset.returnId;
-          lastNoticeTimestamp[empId] = 0;
-          registerPunch(empId, 'Manual', true);
+          const empExists = state.employees.some(x => x.id === empId);
+          if (empExists) {
+            lastNoticeTimestamp[empId] = 0;
+            registerPunch(empId, 'Manual', true);
+          } else if (brkId) {
+            // Close orphan/unknown break cleanly
+            const idx = state.activeBreaks.findIndex(b => b.id === brkId);
+            if (idx !== -1) {
+              const active = state.activeBreaks[idx];
+              state.activeBreaks.splice(idx, 1);
+              const now = Date.now();
+              const durationSec = Math.max(1, Math.round((now - active.startTime) / 1000));
+              const histItem = {
+                id: active.id,
+                empId: active.empId || 'desconhecido',
+                empName: active.empName || 'Funcionário removido',
+                empCode: active.empCode || '-',
+                sector: active.sector || '-',
+                startTime: active.startTime,
+                endTime: now,
+                durationSec,
+                durationFormatted: formatDuration(durationSec),
+                exceeded: durationSec > state.limitMinutes * 60,
+                method: 'Manual'
+              };
+              state.history.unshift(histItem);
+              postToGas({ action: 'endBreak', historyItem: histItem });
+              saveState();
+              renderAll();
+              showToast('Intervalo encerrado', 'Registro pendente fechado manualmente.', 'info');
+            }
+          }
           return;
         }
         const delBtn = e.target.closest('[data-del-emp]');
